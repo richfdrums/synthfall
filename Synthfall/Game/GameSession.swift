@@ -51,7 +51,8 @@ final class GameSession {
     private static let beatWindow = 0.085
 
     init() {
-        try? AVAudioSession.sharedInstance().setCategory(.soloAmbient)
+        // Unlike the ambient categories, .playback is heard with the silent switch on.
+        try? AVAudioSession.sharedInstance().setCategory(.playback)
         try? AVAudioSession.sharedInstance().setActive(true)
         music.onTrackChange = { [weak self] track in
             self?.trackTitle = track.title

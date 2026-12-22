@@ -1,7 +1,15 @@
+import AVFoundation
 import XCTest
 @testable import Synthfall
 
 final class MusicTests: XCTestCase {
+    /// The ambient categories are muted by the silent switch.
+    func testSoundIgnoresTheSilentSwitch() {
+        withExtendedLifetime(GameSession()) {
+            XCTAssertEqual(AVAudioSession.sharedInstance().category, .playback)
+        }
+    }
+
     func testEveryTrackIsBundledAnalyzedAndPlayable() {
         let m = MusicPlayer()
         m.volume = 0
