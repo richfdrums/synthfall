@@ -1,0 +1,64 @@
+#!/bin/sh
+# Builds Synthfall for a physical device, installs it there and opens it.
+# Run it through ./iphone-install or ./ipad-install.
+#
+# Usage: Tools/device-install <iPhone|iPad> [device name or identifier]
+set -e
+cd "$(dirname "$0")/.."
+DEVICE_TYPE="$1"
+
+# In a worktree, Local.xcconfig (not committed) is only in the main checkout: link it.
+MAIN="$(dirname "$(git rev-parse --path-format=absolute --git-common-dir)")"
+if [ ! -e Local.xcconfig ] && [ -f "$MAIN/Local.xcconfig" ] && [ "$MAIN" != "$(pwd -P)" ]; then
+  ln -s "$MAIN/Local.xcconfig" Local.xcconfig
+  echo "Linked Local.xcconfig from $MAIN"
+fi
+if [ ! -e Local.xcconfig ]; then
+  echo "Copy Local.xcconfig.example to Local.xcconfig and set your team first." >&2
+  exit 1
+fi
+
+PROJECT="Synthfall.xcodeproj"
+SCHEME="Synthfall"
+CONFIGURATION="Release" # Debug is noticeably slower and includes the playtest bot
+DERIVED="build"
+
+DEVICES_JSON="$(mktemp)"
+trap 'rm -f "$DEVICES_JSON"' EXIT
+xcrun devicectl list devices --json-output "$DEVICES_JSON" >/dev/null
+DEVICE="$(python3 -I - "$DEVICES_JSON" "$DEVICE_TYPE" "$2" <<'PY'
+import json, sys
+path, kind, want = sys.argv[1:4]
+found = []
+for d in json.load(open(path))["result"]["devices"]:
+    hw, props = d.get("hardwareProperties", {}), d.get("deviceProperties", {})
+    if hw.get("reality") != "physical" or hw.get("deviceType") != kind:
+        continue
+    if not want or want in (d["identifier"], props.get("name", ""), hw.get("udid")):
+        found.append((d["identifier"], props.get("name", "")))
+if len(found) != 1:
+    sys.exit("Expected exactly one matching physical %s, found %d: %s" % (kind, len(found), found))
+print(found[0][0])
+PY
+)"
+echo "Target $DEVICE_TYPE: $DEVICE"
+
+xcodebuild \
+  -project "$PROJECT" \
+  -scheme "$SCHEME" \
+  -configuration "$CONFIGURATION" \
+  -destination "id=$DEVICE" \
+  -derivedDataPath "$DERIVED" \
+  -allowProvisioningUpdates \
+  -allowProvisioningDeviceRegistration \
+  build
+
+# The bundle id comes from the xcconfig prefix, so ask the build for it and for the app.
+SETTINGS="$(xcodebuild -project "$PROJECT" -scheme "$SCHEME" -configuration "$CONFIGURATION" \
+  -destination "id=$DEVICE" -derivedDataPath "$DERIVED" -showBuildSettings 2>/dev/null)"
+setting() { printf '%s\n' "$SETTINGS" | sed -n "s/^ *$1 = //p" | head -1; }
+BUNDLE_ID="$(setting PRODUCT_BUNDLE_IDENTIFIER)"
+APP="$(setting TARGET_BUILD_DIR)/$(setting WRAPPER_NAME)"
+
+xcrun devicectl device install app --device "$DEVICE" "$APP"
+xcrun devicectl device process launch --device "$DEVICE" "$BUNDLE_ID"

@@ -1,0 +1,9 @@
+#!/bin/sh
+# Builds Synthfall for a physical iPad, installs it there and opens it. Run it again once a
+# year while the app is signed with the paid Developer Program team (every 7 days on a free one).
+#
+# Usage: ./ipad-install [device name or identifier]
+#   With no argument, uses the one paired physical iPad (errors if there are zero or several).
+#   The iPad must be unlocked and reachable (same Wi-Fi once paired with Xcode, or plugged in).
+#   Signing comes from Local.xcconfig (see README.md).
+exec "$(dirname "$0")/Tools/device-install" iPad "$@"

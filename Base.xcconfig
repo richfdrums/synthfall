@@ -1,0 +1,9 @@
+// Signing is per person, so it lives in Local.xcconfig (git-ignored), copied from
+// Local.xcconfig.example. Set the team there rather than in Xcode's Signing pane, which
+// writes it into project.pbxproj, where the next `xcodegen` run would erase it.
+BUNDLE_ID_PREFIX = com.synthfall
+SYNTHFALL_TEAM =
+#include? "Local.xcconfig"
+
+DEVELOPMENT_TEAM = $(SYNTHFALL_TEAM)
+CODE_SIGN_STYLE = Automatic

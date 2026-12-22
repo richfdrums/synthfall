@@ -1,0 +1,303 @@
+// Compiled at launch by Renderer.swift. Colors are display-referred (gamma) values
+// that may exceed 1; the excess feeds the bloom.
+#include <metal_stdlib>
+using namespace metal;
+
+struct Uniforms {
+    float4 view;     // width, height (points), pixels per point, time
+    float4 music;    // bass, mid, high, beat pulse (all 0-1)
+    float4 state;    // sun charge, overdrive, danger, flash
+    float4 motion;   // grid scroll, shake x, shake y, seconds since beat
+    float4 sun;      // center x, center y, radius, horizon y (points)
+    float4 tune;     // scenery brightness, chromatic aberration, scanlines, sun blush
+    float4 skyTop, skyMid, skyLow, sunTop, sunBottom, grid;
+};
+
+struct Sprite {
+    float4 rect;     // center x, center y, half width, half height
+    float4 color;    // rgb, opacity
+    float4 look;     // style, rotation, a, b
+    float4 shape;    // glow margin, corner radius, c, d
+};
+
+struct ScreenOut { float4 pos [[position]]; float2 uv; };
+
+vertex ScreenOut screenVertex(uint id [[vertex_id]]) {
+    float2 uv = float2((id << 1) & 2, id & 2);
+    return { float4(uv * float2(2, -2) + float2(-1, 1), 0, 1), uv };
+}
+
+static float hash(float2 p) {
+    float3 q = fract(float3(p.xyx) * 0.1031);
+    q += dot(q, q.yzx + 33.33);
+    return fract((q.x + q.y) * q.z);
+}
+static float noise(float2 p) {
+    float2 i = floor(p), f = fract(p);
+    f = f * f * (3 - 2 * f);
+    return mix(mix(hash(i), hash(i + float2(1, 0)), f.x),
+               mix(hash(i + float2(0, 1)), hash(i + 1), f.x), f.y);
+}
+static float fbm(float2 p) {
+    return noise(p) * 0.55 + noise(p * 2.1 + 7) * 0.3 + noise(p * 4.3 + 19) * 0.15;
+}
+static float ridge(float x, float seed) {
+    float a = abs(noise(float2(x, seed)) * 2 - 1);
+    float b = abs(noise(float2(x * 2.7, seed + 9)) * 2 - 1);
+    return (1 - a) * 0.7 + (1 - b) * 0.3;
+}
+
+// ---------------------------------------------------------------- scenery
+
+fragment float4 sceneryFragment(ScreenOut in [[stage_in]], constant Uniforms& u [[buffer(0)]]) {
+    float2 size = u.view.xy;
+    float2 p = in.uv * size - u.motion.yz * 0.35;
+    float t = u.view.w, unit = min(size.x, size.y);
+    float bass = u.music.x, high = u.music.z, beat = u.music.w;
+    float charge = u.state.x, over = u.state.y, danger = u.state.z;
+    float H = u.sun.w, R = u.sun.z * (1 + 0.025 * beat + 0.02 * bass);
+    float2 c = u.sun.xy;
+    float3 gridColor = mix(u.grid.rgb, float3(1.0, 0.12, 0.2), danger * 0.8);
+    float3 col;
+
+    if (p.y < H) {
+        float h = p.y / H;
+        col = mix(u.skyTop.rgb, u.skyMid.rgb, smoothstep(0.0, 0.65, h));
+        col = mix(col, u.skyLow.rgb, smoothstep(0.5, 1.0, h));
+
+        // Slow drifting nebula.
+        float2 q = p / unit * 2.2;
+        float cloud = fbm(q + float2(t * 0.02, fbm(q * 0.8 - t * 0.015) * 1.6));
+        col += mix(u.skyLow.rgb, u.grid.rgb, 0.5) * smoothstep(0.45, 0.95, cloud) * 0.35 * (1 - h * 0.6);
+
+        // Stars in two sizes.
+        for (int layer = 0; layer < 2; layer++) {
+            float cell = layer == 0 ? 17.0 : 43.0;
+            float2 g = floor(p / cell), f = fract(p / cell);
+            float r = hash(g + layer * 71);
+            float2 at = float2(hash(g + 13), hash(g + 29)) * 0.7 + 0.15;
+            float d = length(f - at) * cell;
+            float twinkle = 0.55 + 0.45 * sin(t * (0.6 + r * 2.5) + r * 50);
+            float star = smoothstep(layer == 0 ? 0.9 : 1.5, 0.0, d) * step(0.55, r) * twinkle;
+            star += layer == 1 ? exp(-d * 0.9) * 0.3 * step(0.8, r) * twinkle : 0;
+            col += star * mix(float3(0.7, 0.85, 1), float3(1, 0.7, 0.95), hash(g + 5)) * (1 - h * h) * (0.8 + high);
+        }
+
+        // The sun doubles as the Overdrive meter: it lights from the bottom up.
+        float2 s = p - c;
+        float d = length(s), aa = 1.2 / u.view.z;
+        float frac = clamp((R - s.y) / (2 * R), 0.0, 1.0); // 0 at the bottom
+        float3 sunColor = mix(u.sunBottom.rgb, u.sunTop.rgb, smoothstep(0.1, 0.85, frac));
+        // Yellow turns olive when dimmed by the board, so lean toward rose during play.
+        sunColor = mix(sunColor, mix(u.sunBottom.rgb, float3(1.0, 0.36, 0.30), 0.5 * frac), u.tune.w);
+        float lit = max(smoothstep(-0.03, 0.03, charge - frac), over);
+        float edge = exp(-abs(charge - frac) * 60) * step(0.005, charge) * step(charge, 0.995);
+        float below = clamp(1 - frac * 1.55, 0.0, 1.0);
+        float band = fract(frac * 11 + t * 0.12);
+        float gap = below * 0.75;
+        float w = fwidth(frac * 11);
+        float cut = smoothstep(gap - w, gap + w, band) * (1 - smoothstep(1 - w, 1.0, band) * step(0.01, gap));
+        float body = smoothstep(R + aa, R - aa, d) * mix(1.0, cut, step(0.001, below));
+        float3 sunLit = mix(mix(u.skyLow.rgb, u.sunBottom.rgb, 0.35) * 0.55, sunColor * (1.02 + 0.12 * beat + 0.2 * over), lit) + edge * 0.6;
+        float halo = exp(-max(d - R, 0.0) / (R * 0.45));
+        col += u.sunBottom.rgb * halo * (0.18 + 0.25 * charge + 0.12 * bass + 0.3 * over);
+        col = mix(col, sunLit, body);
+
+        // Two mountain ranges with glowing ridgelines, parted around the sun.
+        for (int i = 0; i < 2; i++) {
+            float far = 1.0 - i;
+            float x = p.x / unit;
+            float away = smoothstep(0.05, 0.75, abs(p.x - c.x) / (size.x * 0.5));
+            float top = ridge(x * (3.0 + i * 1.6) + i * 40 + t * 0.004 * (i + 1), 3.0 + i * 5);
+            float hh = unit * (0.05 + top * mix(0.17, 0.26, far) * away) * mix(0.55, 1.0, far);
+            float dy = p.y - (H - hh);
+            float3 rock = mix(u.skyTop.rgb * 0.55, u.skyMid.rgb * 0.6, far * 0.6);
+            float facet = noise(float2(x * 26 + dy * 0.05, dy * 0.045 + i * 9));
+            rock += gridColor * 0.13 * smoothstep(0.45, 0.8, facet) * exp(-max(dy, 0.0) / (unit * 0.08));
+            float m = smoothstep(-0.7, 0.7, dy);
+            col = mix(col, rock, m);
+            col += gridColor * exp(-abs(dy) * 0.75) * mix(0.55, 0.35, far) * (0.7 + 0.6 * bass);
+        }
+        col += u.sunBottom.rgb * exp((p.y - H) / (unit * 0.045)) * 0.35;
+    } else {
+        // Perspective floor.
+        float depth = (p.y - H) / unit + 0.0015;
+        float z = 0.22 / depth;
+        float2 g = float2((p.x - c.x) / unit * z * 5.2, z * 2.6 + u.motion.x);
+        float2 fw = float2(z * 5.2 / unit, z * z * 2.6 / 0.22 / unit) / u.view.z * 1.4;
+        float2 dist = abs(fract(g - 0.5) - 0.5);
+        float2 line = (1 - smoothstep(fw * 0.4, fw * 1.4 + 0.012, dist)) * clamp(0.22 / fw, 0.0, 1.0);
+        float2 soft = exp(-dist * 13) * 0.22;
+        float fade = exp(-z * 0.10);
+        float ring = exp(-pow(z - u.motion.w * 14, 2.0) * 0.25) * exp(-u.motion.w * 2.5);
+        float3 ground = mix(u.skyTop.rgb * 0.35, u.skyMid.rgb * 0.45, fade * 0.4);
+        col = ground;
+        col += gridColor * (max(line.x, line.y) * 0.95 + soft.x + soft.y) * fade * (0.6 + 0.5 * bass + 1.3 * ring + 0.5 * over);
+        // Wet-road reflection of the sun.
+        float wob = (noise(float2(p.x * 0.02, p.y * 0.35 - t * 2)) - 0.5) * unit * 0.12 * (0.3 + depth);
+        float refl = smoothstep(R * 1.05, R * 0.2, abs(p.x - c.x + wob));
+        float streak = 0.55 + 0.45 * sin(p.y * 0.55 - t * 2.2 + noise(p * 0.03) * 5);
+        col += mix(u.sunBottom.rgb, u.sunTop.rgb, exp(-depth * 6) * 0.4) * refl * streak * exp(-depth * 3.2)
+             * (0.16 + 0.3 * charge + 0.3 * over);
+        col += u.sunBottom.rgb * exp(-depth * 38) * 0.75;
+    }
+
+    col *= u.tune.x;
+    col += u.state.w * mix(u.sunTop.rgb, float3(1), 0.4) * 0.35;
+    return float4(col, 1);
+}
+
+// ---------------------------------------------------------------- sprites
+
+struct SpriteOut {
+    float4 pos [[position]];
+    float2 local;
+    float2 half_;
+    float4 color, look, shape;
+};
+
+vertex SpriteOut spriteVertex(uint vid [[vertex_id]], uint iid [[instance_id]],
+                              const device Sprite* sprites [[buffer(1)]],
+                              constant Uniforms& u [[buffer(0)]]) {
+    Sprite s = sprites[iid];
+    float2 corner = float2(vid & 1, vid >> 1) * 2 - 1;
+    float2 local = corner * (s.rect.zw + s.shape.x);
+    float sn = sin(s.look.y), cs = cos(s.look.y);
+    float2 p = s.rect.xy + float2(local.x * cs - local.y * sn, local.x * sn + local.y * cs) + u.motion.yz;
+    float2 ndc = p / u.view.xy * float2(2, -2) + float2(-1, 1);
+    return { float4(ndc, 0, 1), local, s.rect.zw, s.color, s.look, s.shape };
+}
+
+static float roundBox(float2 p, float2 h, float r) {
+    float2 q = abs(p) - h + r;
+    return length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - r;
+}
+
+// Output is premultiplied; zero alpha means purely additive light.
+fragment float4 spriteFragment(SpriteOut in [[stage_in]], constant Uniforms& u [[buffer(0)]]) {
+    int style = int(in.look.x + 0.5);
+    float2 p = in.local, h = in.half_;
+    float3 c = in.color.rgb;
+    float o = in.color.a, a = in.look.z, b = in.look.w;
+    float margin = max(in.shape.x, 0.001), r = in.shape.y;
+    float px = 1 / u.view.z;
+
+    if (style == 0) { // neon glass block: a = whiteness, b = dead (gray)
+        c = mix(c, float3(dot(c, float3(0.3, 0.5, 0.2))) * float3(0.55, 0.5, 0.8), b);
+        float d = roundBox(p, h, r);
+        float inside = smoothstep(px, -px, d);
+        float s = h.x;
+        float v = p.y / h.y;
+        float3 body = c * mix(0.62, 0.20, v * 0.5 + 0.5);
+        float inner = roundBox(p, h * 0.56, r * 0.6);
+        body += c * smoothstep(px, -px, inner) * mix(0.30, 0.06, v * 0.5 + 0.5);
+        body += c * exp(-abs(inner) / (s * 0.07)) * 0.28;
+        float rim = exp(-abs(d + s * 0.09) / (s * 0.085));
+        body += (c * 1.15 + 0.05) * rim * (0.95 + 0.25 * u.music.w) * (1 - b * 0.6);
+        float gloss = smoothstep(-0.35, -0.85, v) * smoothstep(-s * 0.12, -s * 0.22, d);
+        body += gloss * 0.28 * (1 - b);
+        body = mix(body, float3(1.5) + c * 0.6, a);
+        float halo = exp(-max(d, 0.0) / (margin * 0.28)) * (1 - inside) * smoothstep(margin, margin * 0.5, d);
+        return float4(body * inside + c * halo * 0.33 * (1 - b), inside) * o;
+    }
+    if (style == 1) { // ghost outline
+        float d = roundBox(p, h, r);
+        float line = exp(-abs(d + 1.2) / 0.9);
+        float fill = smoothstep(px, -px, d) * 0.10;
+        return float4(c * (line * 0.75 + fill), fill) * o;
+    }
+    if (style == 2) { // spark
+        float d = length(p / (h + margin));
+        float core = exp(-d * d * 22) * 1.6 + exp(-d * 5) * 0.4;
+        return float4((c + core * 0.35) * core * smoothstep(1.0, 0.7, d), 0) * o;
+    }
+    if (style == 3) { // line-clear beam
+        float x = abs(p.x) / (h.x + margin), y = abs(p.y) / h.y;
+        float core = exp(-y * y * 5), hot = exp(-y * y * 45);
+        float ends = smoothstep(1.0, 0.55, x);
+        return float4((c * core + hot * 1.2) * ends, 0) * o;
+    }
+    if (style == 4) { // glass panel: a = fill opacity, b = edge brightness
+        float d = roundBox(p, h, r);
+        float inside = smoothstep(px, -px, d);
+        float edge = exp(-abs(d) / 1.1) + exp(-abs(d) / (margin * 0.3)) * 0.3 * smoothstep(margin, margin * 0.4, d);
+        float v = p.y / h.y * 0.5 + 0.5;
+        float3 ec = mix(c, u.grid.rgb, v);
+        float3 fill = float3(0.016, 0.006, 0.045) + c * 0.012;
+        return float4(fill * a * inside + ec * edge * b, a * inside) * o;
+    }
+    if (style == 5) { // hard-drop trail, brighter toward the landing point
+        float v = p.y / h.y * 0.5 + 0.5, x = abs(p.x) / h.x;
+        return float4(c * v * v * (0.35 + 0.65 * smoothstep(1.0, 0.6, x)) * smoothstep(1.0, 0.94, x), 0) * o;
+    }
+    if (style == 6) { // expanding shock ring: a = thickness
+        float d = abs(length(p) - h.x);
+        return float4((c + 0.3) * exp(-d / a), 0) * o;
+    }
+    if (style == 7) { // board grid cells
+        float2 cell = h / float2(5, 10);
+        float2 f = abs(fract((p + h) / cell - 0.5) - 0.5) * cell;
+        float dotGlow = exp(-length(f) / 1.3);
+        float lines = exp(-min(f.x, f.y) / 0.45) * 0.28;
+        float in_ = step(abs(p.x), h.x - 1) * step(abs(p.y), h.y - 1);
+        return float4(c * (lines + dotGlow * 0.7) * in_, 0) * o;
+    }
+    // 8: vertical meter, a = level
+    float d = roundBox(p, h, r);
+    float inside = smoothstep(px, -px, d);
+    float v = 0.5 - p.y / h.y * 0.5;
+    float lit = smoothstep(0.004, -0.004, v - a);
+    float3 mc = mix(u.sunBottom.rgb, u.sunTop.rgb, v);
+    float halo = exp(-max(d, 0.0) / (margin * 0.3)) * lit * 0.4 * smoothstep(margin, margin * 0.5, d);
+    float3 light = mc * (inside * mix(0.20, 1.25 + b * 0.6 * u.music.w, lit) + (1 - inside) * halo);
+    return float4(light, inside * 0.8) * o;
+}
+
+// ---------------------------------------------------------------- post
+
+constexpr sampler smp(filter::linear, address::clamp_to_edge);
+
+fragment float4 brightFragment(ScreenOut in [[stage_in]], texture2d<float> tex [[texture(0)]]) {
+    float2 d = 1 / float2(tex.get_width(), tex.get_height());
+    float3 c = 0;
+    for (int i = 0; i < 4; i++) {
+        float3 s = tex.sample(smp, in.uv + d * float2(i & 1 ? 1 : -1, i & 2 ? 1 : -1)).rgb;
+        c += s / (1 + max3(s.r, s.g, s.b) * 0.25);
+    }
+    c *= 0.25;
+    float m = max3(c.r, c.g, c.b);
+    return float4(c * smoothstep(0.35, 1.0, m), 1);
+}
+fragment float4 downFragment(ScreenOut in [[stage_in]], texture2d<float> tex [[texture(0)]]) {
+    float2 d = 1 / float2(tex.get_width(), tex.get_height());
+    float3 c = tex.sample(smp, in.uv).rgb * 4;
+    c += tex.sample(smp, in.uv + d).rgb + tex.sample(smp, in.uv - d).rgb;
+    c += tex.sample(smp, in.uv + d * float2(1, -1)).rgb + tex.sample(smp, in.uv + d * float2(-1, 1)).rgb;
+    return float4(c / 8, 1);
+}
+fragment float4 upFragment(ScreenOut in [[stage_in]], texture2d<float> tex [[texture(0)]]) {
+    float2 d = 1 / float2(tex.get_width(), tex.get_height());
+    float3 c = 0;
+    for (int y = -1; y <= 1; y++)
+        for (int x = -1; x <= 1; x++)
+            c += tex.sample(smp, in.uv + d * float2(x, y)).rgb * (2 - abs(x)) * (2 - abs(y));
+    return float4(c / 16, 1);
+}
+
+fragment float4 finalFragment(ScreenOut in [[stage_in]], constant Uniforms& u [[buffer(0)]],
+                              texture2d<float> scene [[texture(0)]], texture2d<float> bloom [[texture(1)]]) {
+    float2 uv = in.uv, k = uv - 0.5;
+    float2 ca = k * dot(k, k) * u.tune.y;
+    float3 c = float3(scene.sample(smp, uv + ca).r, scene.sample(smp, uv).g, scene.sample(smp, uv - ca).b);
+    c += bloom.sample(smp, uv).rgb * (0.13 + 0.04 * u.music.x + 0.06 * u.state.y);
+    // Soft shoulder that lets very bright neon bleed toward white.
+    float m = max3(c.r, c.g, c.b);
+    float over = max(m - 0.8, 0.0);
+    float mapped = m > 0.8 ? 0.8 + 0.2 * (1 - exp(-over * 2.2)) : m;
+    c = mix(c * mapped / max(m, 1e-4), float3(mapped), clamp(over * 0.22, 0.0, 0.6));
+    c *= 1 - dot(k, k) * 0.75;
+    float2 pt = uv * u.view.xy;
+    c *= 1 - u.tune.z * (0.5 + 0.5 * cos(pt.y * M_PI_F));
+    c += (hash(in.pos.xy + fract(u.view.w) * 371) - 0.5) * 0.022; // grain hides banding
+    return float4(c, 1);
+}
