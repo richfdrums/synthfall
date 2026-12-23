@@ -125,6 +125,8 @@ final class GameSession {
         music.duck(false)
     }
 
+    var soundtrack: [Track] { music.tracks.sorted { $0.title < $1.title } }
+
     func skipTrack() { music.skip() }
 
     /// The app is leaving the foreground.
