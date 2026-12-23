@@ -35,21 +35,37 @@ Keyboard and controller support has not been tested yet.
 
 **Calm visuals** in Settings removes flashes and shake.
 
-## Build and run
+## Install on your iPhone or iPad
 
-You need Xcode and iOS 17 or later. The project has no package dependencies.
+Synthfall is not on the App Store. You build it and install it from a Mac.
+
+You need:
+
+- A Mac with Xcode, and an Apple ID signed in under **Xcode → Settings → Accounts**. A free account works, but the app stops opening after 7 days and must be installed again.
+- An iPhone or iPad with iOS or iPadOS 17 or later.
+
+### 1. Set up signing (once)
 
 ```bash
-open Synthfall.xcodeproj
+cp Local.xcconfig.example Local.xcconfig
 ```
 
-Pick a simulator and press Run.
+Edit `Local.xcconfig` and set both values:
 
-### Install on your iPhone or iPad
+- `SYNTHFALL_TEAM`: your Team ID. The example file says where to find it.
+- `BUNDLE_ID_PREFIX`: a prefix of your own, such as `com.yourname.synthfall`. A bundle ID can belong to only one Apple account, so the default does not work for other people.
 
-1. Copy `Local.xcconfig.example` to `Local.xcconfig` and set your Team ID. Use that file, not Xcode's Signing pane.
-2. Connect the device by cable, or pair it over Wi-Fi in **Window → Devices and Simulators**. Turn on **Settings → Privacy & Security → Developer Mode** on the device.
-3. Unlock the device, then run one of these:
+Git ignores this file. Do not set the team in Xcode's Signing pane, because regenerating the project erases it.
+
+### 2. Prepare the device (once)
+
+1. Connect the device to the Mac with a cable, and tap **Trust** on the device if it asks.
+2. In Xcode, open **Window → Devices and Simulators** and wait for the device to appear. To install without a cable later, select **Connect via network**.
+3. On the device, turn on **Settings → Privacy & Security → Developer Mode**. The device restarts.
+
+### 3. Install
+
+Unlock the device, then run the script for it:
 
 ```bash
 ./iphone-install
@@ -59,9 +75,31 @@ Pick a simulator and press Run.
 ./ipad-install
 ```
 
-Each script builds the app, installs it and opens it. If you have several devices of one type, name one: `./iphone-install "My iPhone"`. With a free Apple account, run it again every 7 days.
+The script builds the app, installs it and opens it. Run it again to update the app.
 
-### Change the project
+If you have more than one iPhone or iPad, give the name of the one to use:
+
+```bash
+./iphone-install "My iPhone"
+```
+
+### If it does not work
+
+| Problem | What to do |
+| --- | --- |
+| "Expected exactly one matching physical iPhone, found 0" | Pair the device in **Devices and Simulators**. If you gave a name, check that it matches exactly. |
+| "found 2" or more | Give the device name, as shown above. |
+| The build cannot register the bundle identifier | Choose a different `BUNDLE_ID_PREFIX`. |
+| The app installs but does not open, on a free account | On the device, open **Settings → General → VPN & Device Management** and trust your developer account. |
+| The device is not found or the install stalls | Unlock the device. Connect it with a cable, or put it on the same Wi-Fi network as the Mac. |
+
+## Develop
+
+To run the game in a simulator, open the project, pick a simulator and press Run. This needs no signing setup.
+
+```bash
+open Synthfall.xcodeproj
+```
 
 The Xcode project is generated from `project.yml` by [XcodeGen](https://github.com/yonaskolb/XcodeGen). After adding or removing files, run `xcodegen`.
 
