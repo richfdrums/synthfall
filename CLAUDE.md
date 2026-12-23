@@ -34,6 +34,9 @@ swiftc -o /tmp/make_icon Tools/make_icon.swift && /tmp/make_icon Synthfall/Resou
 - Keep color fringing (`tune.y`) low. Higher values made pieces in the Next panel look like other colors.
 - `LayoutTests` covers iPhone SE through 13-inch iPad. iPhone is portrait only; iPad rotates and resizes.
 
+- The code is GPL-3.0. The music is CC BY 4.0 by Nihilore, which requires the credits in the README and in `CreditsSection`. Do not rename or edit the tracks.
+- The game is installed with the scripts only. There are no plans for the App Store.
+
 ## Playtesting without hands
 
 Debug builds accept launch arguments:

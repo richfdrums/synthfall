@@ -113,13 +113,19 @@ python3 Tools/analyze_music.py
 
 This needs Python with numpy, plus ffmpeg. A track that has not been analyzed still plays, but the scenery does not follow it and it has no on-beat drops.
 
-## Music
+The game takes titles and artists from the files' tags. If a file has no artist tag, add it to `UNTAGGED_ARTISTS` in the script. If you add music by someone else, update the credits below and in `CreditsSection` in `Synthfall/UI/Overlays.swift`.
 
-| Track | Artist |
-| --- | --- |
-| Moonlit Skyline | Nihilore |
-| The Absurd | Nihilore |
-| Oblivious | Not tagged in the file |
-| Reaching out My Hand I'm Running, Chasing your Shadow | Not tagged in the file |
+## Credits
 
-The music belongs to its creators. Check each track's license before you distribute the game or this repository.
+Music by [Nihilore](https://www.nihilore.com), licensed under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) ([Nihilore's license page](https://www.nihilore.com/license)). The tracks are unmodified:
+
+- Moonlit Skyline
+- Oblivious
+- Reaching out My Hand I'm Running, Chasing your Shadow
+- The Absurd
+
+## License
+
+Copyright © 2026 Rich Fredericks. Synthfall is free software under the GNU General Public License v3.0. See [LICENSE](LICENSE).
+
+The files in `music/` are not covered by that license. They keep their own, listed under Credits.

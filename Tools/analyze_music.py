@@ -11,6 +11,11 @@ import numpy as np
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 OUT = ROOT / "Synthfall/Resources/tracks.json"
+# Credits for files that carry no artist tag.
+UNTAGGED_ARTISTS = {
+    "Oblivious.mp3": "Nihilore",
+    "Reaching+out+My+Hand+I'm+Running,+Chasing+your+Shadow.mp3": "Nihilore",
+}
 SR, HOP, WIN, ENV_FPS = 22050, 256, 2048, 30
 
 
@@ -114,7 +119,7 @@ for path in sorted((ROOT / "music").glob("*.mp3")):
     tracks.append({
         "file": path.name,
         "title": tag(path, "title") or path.stem.replace("+", " "),
-        "artist": tag(path, "artist"),
+        "artist": tag(path, "artist") or UNTAGGED_ARTISTS.get(path.name, ""),
         "bpm": round(bpm, 1), "root": int(root), "minor": bool(is_minor),
         "beats": [round(float(b) * HOP / SR, 3) for b in beats],
         "envelopeFPS": ENV_FPS,

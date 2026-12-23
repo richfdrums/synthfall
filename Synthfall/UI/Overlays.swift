@@ -73,6 +73,7 @@ struct SettingsView: View {
                 } footer: {
                     Text("Calm visuals removes screen flashes and shake, and softens the pulsing.")
                 }
+                CreditsSection(titles: session.soundtrack.map(\.title))
             }
             .navigationTitle("Settings")
             .navigationBarTitleDisplayMode(.inline)
@@ -82,6 +83,23 @@ struct SettingsView: View {
         }
         .tint(.neonPink)
         .preferredColorScheme(.dark)
+    }
+}
+
+/// The attribution that the soundtrack's license requires. Keep it in step with the README.
+struct CreditsSection: View {
+    var titles: [String]
+
+    var body: some View {
+        Section {
+            ForEach(titles, id: \.self) { Text($0) }
+            Link("nihilore.com", destination: URL(string: "https://www.nihilore.com")!)
+            Link("License: CC BY 4.0", destination: URL(string: "https://creativecommons.org/licenses/by/4.0/")!)
+        } header: {
+            Text("Music by Nihilore")
+        } footer: {
+            Text("The tracks are unmodified.")
+        }
     }
 }
 

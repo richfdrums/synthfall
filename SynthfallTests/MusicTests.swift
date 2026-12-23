@@ -17,6 +17,7 @@ final class MusicTests: XCTestCase {
         for t in m.tracks {
             XCTAssertGreaterThan(t.beats.count, 100, t.file)
             XCTAssertFalse(t.envelope.isEmpty, t.file)
+            XCTAssertEqual(t.artist, "Nihilore", "\(t.file): credit other artists in CreditsSection too")
         }
         // One full rotation plays everything once.
         var heard: Set<String> = []
